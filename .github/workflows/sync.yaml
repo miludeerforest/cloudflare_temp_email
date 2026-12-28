@@ -2,87 +2,19 @@ name: Upstream Sync
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "0 0 * * 1"
   workflow_dispatch:
-
-concurrency:
-  group: upstream-sync
-  cancel-in-progress: false
-
-permissions:
-  contents: write
 
 jobs:
   sync_latest_from_upstream:
     name: Sync latest commits from upstream repo
     runs-on: ubuntu-latest
     if: ${{ github.event.repository.fork }}
-    outputs:
-      needs_deploy: ${{ steps.sync.outputs.needs_deploy }}
-      after_sha: ${{ steps.sync.outputs.after_sha }}
-      deployed_sha: ${{ steps.sync.outputs.deployed_sha }}
+    permissions:
+      contents: write
+
     steps:
-      - name: Check sync token
-        env:
-          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
-        run: |
-          if [ -z "$SYNC_TOKEN" ]; then
-            echo "::error::Configure the SYNC_TOKEN repository secret with Contents and Workflows write permissions for this repository."
-            exit 1
-          fi
-
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          ref: main
-          fetch-depth: 0
-          token: ${{ secrets.SYNC_TOKEN }}
-
       - name: Sync upstream changes
-        id: sync
+        run: gh repo sync ${{ github.repository }} --source dreamhunter2333/cloudflare_temp_email --branch main
         env:
-          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
-        run: |
-          set -Eeuo pipefail
-          git config user.name "GH Action - Upstream Sync"
-          git config user.email "action@github.com"
-          git remote add upstream https://github.com/dreamhunter2333/cloudflare_temp_email.git 2>/dev/null || git remote set-url upstream https://github.com/dreamhunter2333/cloudflare_temp_email.git
-          git fetch upstream main
-
-          if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "Already up to date with upstream/main"
-          else
-            git log --oneline HEAD..upstream/main
-            if ! git merge --no-edit upstream/main; then
-              echo "::error::Upstream merge failed. Resolve conflicts manually before retrying."
-              git merge --abort || true
-              exit 1
-            fi
-            git push origin HEAD:main
-          fi
-
-          AFTER_SHA="$(git rev-parse HEAD)"
-          DEPLOYED_SHA=""
-          if DEPLOYED_SHA="$(gh api repos/${{ github.repository }}/git/ref/heads/production-deployed --jq '.object.sha' 2>/dev/null)"; then
-            echo "Last deployed SHA: $DEPLOYED_SHA"
-          else
-            echo "production-deployed ref does not exist yet"
-          fi
-          echo "after_sha=$AFTER_SHA" >> "$GITHUB_OUTPUT"
-          echo "deployed_sha=$DEPLOYED_SHA" >> "$GITHUB_OUTPUT"
-          if [[ -z "$DEPLOYED_SHA" || "$AFTER_SHA" != "$DEPLOYED_SHA" ]]; then
-            echo "needs_deploy=true" >> "$GITHUB_OUTPUT"
-            echo "Deployment is required for $AFTER_SHA"
-          else
-            echo "needs_deploy=false" >> "$GITHUB_OUTPUT"
-            echo "Main is already deployed at $AFTER_SHA"
-          fi
-
-  deploy:
-    name: Deploy synced revision
-    needs: sync_latest_from_upstream
-    if: ${{ needs.sync_latest_from_upstream.outputs.needs_deploy == 'true' }}
-    uses: ./.github/workflows/deploy.yaml
-    with:
-      sha: ${{ needs.sync_latest_from_upstream.outputs.after_sha }}
-    secrets: inherit
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}

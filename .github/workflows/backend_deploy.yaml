@@ -1,12 +1,13 @@
 name: Deploy Backend
 
 on:
-  workflow_call:
-    inputs:
-      sha:
-        description: "Full 40-character commit SHA to deploy"
-        required: true
-        type: string
+  workflow_run:
+    workflows: [Upstream Sync]
+    types: [completed]
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
 
 jobs:
   deploy:
@@ -16,8 +17,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.sha }}
 
       - name: Install Node.js
         uses: actions/setup-node@v6
@@ -28,7 +27,7 @@ jobs:
         name: Install pnpm
         id: pnpm-install
         with:
-          version: 10.10.0
+          version: 10
           run_install: false
 
       - name: Deploy Backend for ${{ github.ref_name }}
@@ -49,7 +48,7 @@ jobs:
             cd ..
           fi
 
-          # Keep deployment diagnostics visible in Actions logs.
+          export debug_mode=${{ secrets.DEBUG_MODE }}
           export use_mail_wasm_parser=${{ secrets.BACKEND_USE_MAIL_WASM_PARSER }}
           
           cd worker/
@@ -65,9 +64,18 @@ jobs:
             echo "Applied mail-parser-wasm-worker patch"
           fi
 
-          pnpm run deploy
-          echo "Deploy succeeded"
-          echo "Deployed for ref ${{ github.ref_name }}"
+          if [ "$debug_mode" = "true" ]; then
+            pnpm run deploy
+          else
+            if pnpm run deploy >/dev/null 2>&1; then
+              echo "Deploy succeeded"
+            else
+              code=$?
+              echo "Command failed with exit code $code"
+              exit "$code"
+            fi
+          fi
+          echo "Deployed for tag ${{ github.ref_name }}"
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
