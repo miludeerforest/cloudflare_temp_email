@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick, ref } from 'vue'
+import UiAlert from '../UiAlert.vue'
+import UiButton from '../UiButton.vue'
+import UiDialog from '../UiDialog.vue'
+import UiEmpty from '../UiEmpty.vue'
+import UiInput from '../UiInput.vue'
+import UiSelect from '../UiSelect.vue'
+import UiTabs from '../UiTabs.vue'
+
+describe('UI primitives', () => {
+  let container: HTMLElement | null = null
+  let app: ReturnType<typeof createApp> | null = null
+
+  const mountComponent = (renderFn: () => ReturnType<typeof h>) => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    app = createApp({ render: renderFn })
+    app.mount(container)
+    return container
+  }
+
+  afterEach(() => {
+    app?.unmount()
+    app = null
+    container?.remove()
+    container = null
+  })
+
+  it('renders UiEmpty with default Inbox icon when icon prop is omitted', () => {
+    const root = mountComponent(() => h(UiEmpty, { title: 'No mail', description: 'Inbox is empty' }))
+    const svg = root.querySelector('svg')
+    expect(svg).not.toBeNull()
+    expect(svg?.classList.contains('tw:h-5')).toBe(true)
+    expect(root.textContent).toContain('No mail')
+  })
+
+  it('resets native button border/background and includes box-border on block anchor', () => {
+    const root = mountComponent(() => h(UiButton, { variant: 'ghost' }, () => 'Ghost'))
+    const button = root.querySelector('button')!
+    expect(button.className).toContain('tw:border-0')
+    expect(button.className).toContain('tw:bg-transparent')
+    expect(button.className).toContain('tw:box-border')
+
+    app?.unmount()
+    container?.remove()
+
+    const linkRoot = mountComponent(() =>
+      h(UiButton, { as: 'a', href: '/next', block: true }, () => 'Full width link'),
+    )
+    const link = linkRoot.querySelector('a')!
+    expect(link.className).toContain('tw:box-border')
+    expect(link.className).toContain('tw:w-full')
+  })
+
+  it('blocks activation and exposes aria-disabled on disabled anchor UiButton', () => {
+    const onClick = vi.fn()
+    const root = mountComponent(() =>
+      h(UiButton, { as: 'a', href: '/next', disabled: true, onClick }, () => 'Next'),
+    )
+    const link = root.querySelector('a')!
+    expect(link.getAttribute('href')).toBeNull()
+    expect(link.getAttribute('aria-disabled')).toBe('true')
+    expect(link.getAttribute('tabindex')).toBe('-1')
+
+    link.click()
+    const keyEvent = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+    link.dispatchEvent(keyEvent)
+    expect(onClick).not.toHaveBeenCalled()
+    expect(keyEvent.defaultPrevented).toBe(true)
+  })
+
+  it('preserves href and click handler on enabled anchor UiButton', () => {
+    const onClick = vi.fn((e: MouseEvent) => e.preventDefault())
+    const root = mountComponent(() =>
+      h(UiButton, { as: 'a', href: '/next', onClick }, () => 'Next'),
+    )
+    const link = root.querySelector('a')!
+    expect(link.getAttribute('href')).toBe('/next')
+    expect(link.getAttribute('aria-disabled')).toBeNull()
+
+    link.click()
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('strips capture/once listeners on disabled anchor UiButton', () => {
+    const onClickCapture = vi.fn()
+    const onClickOnce = vi.fn()
+    const root = mountComponent(() =>
+      h(
+        UiButton,
+        { as: 'a', disabled: true, onClickCapture, onClickOnce },
+        () => 'Disabled link',
+      ),
+    )
+    const link = root.querySelector('a')!
+    link.click()
+    expect(onClickCapture).not.toHaveBeenCalled()
+    expect(onClickOnce).not.toHaveBeenCalled()
+  })
+
+  it('reflects aria-label and title added after mounting a disabled link with initially empty attrs', async () => {
+    const extraAttrs = ref<Record<string, unknown>>({})
+    const root = mountComponent(() =>
+      h(UiButton, { as: 'a', disabled: true, ...extraAttrs.value }, () => 'Disabled link'),
+    )
+    const link = root.querySelector('a')!
+    expect(link.getAttribute('aria-label')).toBeNull()
+    expect(link.getAttribute('title')).toBeNull()
+
+    extraAttrs.value = { 'aria-label': 'Updated label', title: 'Helpful title' }
+    await nextTick()
+    expect(link.getAttribute('aria-label')).toBe('Updated label')
+    expect(link.getAttribute('title')).toBe('Helpful title')
+  })
+
+  it('keeps link variant padding and height overrides over default size', () => {
+    const root = mountComponent(() => h(UiButton, { variant: 'link' }, () => 'Read more'))
+    const button = root.querySelector('button')!
+    expect(button.className).toContain('tw:h-auto')
+    expect(button.className).toContain('tw:p-0')
+    expect(button.className).not.toContain('tw:h-9')
+    expect(button.className).not.toContain('tw:px-3.5')
+  })
+
+  it('switches active tab via UiTabs and exposes ARIA tab semantics', async () => {
+    const active = ref('signin')
+    const root = mountComponent(() =>
+      h(UiTabs, {
+        modelValue: active.value,
+        'onUpdate:modelValue': (v: string) => { active.value = v },
+        items: [
+          { value: 'signin', label: 'Sign In' },
+          { value: 'register', label: 'Create' },
+        ],
+      }),
+    )
+    const tabs = root.querySelectorAll('[role="tab"]')
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    expect(tabs[0].getAttribute('tabindex')).toBe('0')
+    expect(tabs[1].getAttribute('aria-selected')).toBe('false')
+    expect(tabs[1].getAttribute('tabindex')).toBe('-1')
+    ;(tabs[0] as HTMLButtonElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await nextTick()
+    expect(active.value).toBe('register')
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true')
+    expect(tabs[1].getAttribute('tabindex')).toBe('0')
+  })
+
+  it('keeps the active option when hovering a disabled option', async () => {
+    const update = vi.fn()
+    const root = mountComponent(() => h(UiSelect, {
+      options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b', disabled: true }],
+      'onUpdate:modelValue': update,
+    }))
+    const trigger = root.querySelector('button')!
+    trigger.click()
+    await nextTick()
+    root.querySelector('[role="option"]:disabled')!.dispatchEvent(new MouseEvent('mouseenter'))
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    expect(update).toHaveBeenCalledWith('a')
+  })
+
+  it('toggles password visibility and emits updates on UiInput', async () => {
+    const val = ref('')
+    const root = mountComponent(() =>
+      h(UiInput, {
+        modelValue: val.value,
+        'onUpdate:modelValue': (v: string) => { val.value = v },
+        type: 'password',
+        showPasswordToggle: true,
+        name: 'password',
+        'aria-describedby': 'pwd-hint',
+        'data-testid': 'pwd-field',
+      }),
+    )
+    const wrapper = root.querySelector('[data-testid="pwd-field"]')!
+    expect(wrapper).not.toBeNull()
+    const input = wrapper.querySelector('input')!
+    expect(input.getAttribute('name')).toBe('password')
+    expect(input.getAttribute('aria-describedby')).toBe('pwd-hint')
+    expect(input.type).toBe('password')
+    const toggle = root.querySelector('button')!
+    expect(toggle.getAttribute('tabindex')).toBeNull()
+    toggle.click()
+    await nextTick()
+    expect(input.type).toBe('text')
+    input.value = 'secret'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(val.value).toBe('secret')
+  })
+
+  it('dismisses closable UiAlert when close button is clicked', async () => {
+    const root = mountComponent(() => h(UiAlert, { closable: true }, () => 'Notice'))
+    expect(root.querySelector('[role="alert"]')).not.toBeNull()
+    root.querySelector('button')!.click()
+    await nextTick()
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('moves focus into UiDialog, closes on Escape, and restores focus', async () => {
+    const trigger = document.createElement('button')
+    trigger.textContent = 'Open'
+    document.body.appendChild(trigger)
+    trigger.focus()
+    expect(document.activeElement).toBe(trigger)
+
+    const open = ref(true)
+    mountComponent(() =>
+      h(UiDialog, {
+        show: open.value,
+        'onUpdate:show': (v: boolean) => { open.value = v },
+        title: 'Help',
+      }, () => 'Help content'),
+    )
+    await nextTick()
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog).not.toBeNull()
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(open.value).toBe(false)
+    expect(document.activeElement).toBe(trigger)
+    trigger.remove()
+  })
+})

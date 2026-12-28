@@ -1,10 +1,15 @@
-<script setup>
+<script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useScopedI18n } from '@/i18n/app'
 import { useRoute, useRouter } from 'vue-router';
 
 import { useGlobalState } from '../../store'
 import { api } from '../../api';
+import { getErrorMessage } from '../../utils';
+
+interface Oauth2CallbackResponse {
+    jwt: string
+}
 
 const {
     userJwt, userOauth2SessionState, userOauth2SessionClientID
@@ -30,7 +35,7 @@ onMounted(async () => {
             message.error(t('codeNotFound'));
             return;
         }
-        const res = await api.fetch(`/user_api/oauth2/callback`, {
+        const res = await api.fetch<Oauth2CallbackResponse>(`/user_api/oauth2/callback`, {
             method: 'POST',
             body: JSON.stringify({
                 code: code,
@@ -38,13 +43,23 @@ onMounted(async () => {
             })
         });
         userJwt.value = res.jwt;
-        router.push('/user');
+        const savedRedirect = window.sessionStorage.getItem('userOauth2Redirect');
+        window.sessionStorage.removeItem('userOauth2Redirect');
+        const nextPath = (
+            savedRedirect
+            && savedRedirect.startsWith('/')
+            && !savedRedirect.startsWith('//')
+            && !savedRedirect.includes('\\')
+            && !/[\u0000-\u001f\u007f]/.test(savedRedirect)
+        ) ? savedRedirect : '/user';
+        router.push(nextPath);
     } catch (error) {
         console.error(error);
-        message.error(error.message || 'error');
+        message.error(getErrorMessage(error));
     } finally {
         userOauth2SessionState.value = '';
         userOauth2SessionClientID.value = '';
+        window.sessionStorage.removeItem('userOauth2Redirect');
     }
 });
 </script>

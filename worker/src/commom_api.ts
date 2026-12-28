@@ -1,6 +1,8 @@
+import { webPushEnabled } from "./email/web_push";
 import { Hono } from 'hono'
 
 import utils from './utils';
+import { timingSafeEqualStrings } from './utils/crypto';
 import { CONSTANTS } from './constants';
 import { isS3Enabled } from './mails_api/s3_attachment';
 import { isAnySendMailEnabled } from './common';
@@ -14,7 +16,7 @@ api.get('/open_api/settings', async (c) => {
     const passwords = utils.getPasswords(c);
     if (passwords && passwords.length > 0) {
         const auth = c.req.raw.headers.get("x-custom-auth");
-        needAuth = !auth || !passwords.includes(auth);
+        needAuth = !auth || !passwords.some(p => timingSafeEqualStrings(p, auth));
     }
     const smtpImapProxyConfig = utils.getJsonObjectValue<SmtpImapProxyConfig>(
         c.env.SMTP_IMAP_PROXY_CONFIG
@@ -36,15 +38,18 @@ api.get('/open_api/settings', async (c) => {
         "domainLabels": utils.getStringArray(c.env.DOMAIN_LABELS),
         "needAuth": needAuth,
         "adminContact": c.env.ADMIN_CONTACT,
+        "disableUserSystem": utils.getBooleanValue(c.env.DISABLE_USER_SYSTEM),
         "enableUserCreateEmail": utils.getBooleanValue(c.env.ENABLE_USER_CREATE_EMAIL),
         "disableAnonymousUserCreateEmail": utils.getBooleanValue(c.env.DISABLE_ANONYMOUS_USER_CREATE_EMAIL),
         "disableCustomAddressName": utils.getBooleanValue(c.env.DISABLE_CUSTOM_ADDRESS_NAME),
         "enableUserDeleteEmail": utils.getBooleanValue(c.env.ENABLE_USER_DELETE_EMAIL),
         "enableMailReadStatus": utils.getBooleanValue(c.env.ENABLE_MAIL_READ_STATUS),
+        "enableAddressExpiry": utils.getBooleanValue(c.env.ENABLE_ADDRESS_EXPIRY),
         "enableAutoReply": utils.getBooleanValue(c.env.ENABLE_AUTO_REPLY),
         "enableIndexAbout": utils.getBooleanValue(c.env.ENABLE_INDEX_ABOUT),
         "copyright": c.env.COPYRIGHT,
         "cfTurnstileSiteKey": c.env.CF_TURNSTILE_SITE_KEY,
+        "webPushPublicKey": webPushEnabled(c.env) ? c.env.VAPID_PUBLIC_KEY : undefined,
         "enableWebhook": utils.getBooleanValue(c.env.ENABLE_WEBHOOK),
         "isS3Enabled": isS3Enabled(c),
         "enableSendMail": isAnySendMailEnabled(c),

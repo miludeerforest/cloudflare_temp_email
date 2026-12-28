@@ -9,6 +9,11 @@ case "${PLAYWRIGHT_PROJECT:-*}" in
     export WORKER_URL_SUBDOMAIN= WORKER_GZIP_URL= \
       WORKER_URL_SEND_MAIL_DOMAIN= WORKER_URL_SITE_PASSWORD= SMTP_PROXY_TLS_HOST=
     ;;
+  telegram)
+    export WORKER_URL_SUBDOMAIN= WORKER_GZIP_URL= \
+      WORKER_URL_SEND_MAIL_DOMAIN= WORKER_URL_SITE_PASSWORD= \
+      FRONTEND_URL_ENV_OFF= SMTP_PROXY_TLS_HOST=
+    ;;
   webhook)
     export WORKER_URL_SUBDOMAIN= WORKER_URL_ENV_OFF= WORKER_GZIP_URL= \
       WORKER_URL_SEND_MAIL_DOMAIN= WORKER_URL_SITE_PASSWORD= \
@@ -127,7 +132,7 @@ fi
 if [ -n "${SMTP_PROXY_TLS_HOST:-}" ]; then
   echo "==> Waiting for smtp-proxy-tls SMTP on $SMTP_PROXY_TLS_HOST:$SMTP_PROXY_TLS_SMTP_PORT ..."
   for i in $(seq 1 30); do
-    if nc -z "$SMTP_PROXY_TLS_HOST" "$SMTP_PROXY_TLS_SMTP_PORT" 2>/dev/null; then
+    if timeout 5 bash -c 'true > /dev/tcp/"$1"/"$2"' _ "$SMTP_PROXY_TLS_HOST" "$SMTP_PROXY_TLS_SMTP_PORT" 2>/dev/null; then
       echo "    smtp-proxy-tls SMTP ready after ${i}s"
       break
     fi

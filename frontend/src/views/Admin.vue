@@ -1,12 +1,11 @@
-<script setup>
-import { computed, onMounted, ref } from 'vue';
+<script setup lang="ts">
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useScopedI18n } from '@/i18n/app'
 import { useRouter } from 'vue-router'
 
 import { useGlobalState } from '../store'
 import { api } from '../api'
-import { getRouterPathWithLang, hashPassword } from '../utils'
-import Turnstile from '../components/Turnstile.vue'
+import { getRouterPathWithLang } from '../utils'
 
 import SenderAccess from './admin/SenderAccess.vue'
 import Statistics from "./admin/Statistics.vue"
@@ -35,9 +34,10 @@ import RedeemCodes from './admin/RedeemCodes.vue';
 const {
   adminAuth, showAdminAuth, adminTab, loading,
   globalTabplacement, showAdminPage, userSettings,
-  openSettings
+  openSettings, showUserSystem
 } = useGlobalState()
 const message = useMessage()
+const notification = useNotification()
 const router = useRouter()
 
 const SendMail = defineAsyncComponent(() => {
@@ -45,26 +45,6 @@ const SendMail = defineAsyncComponent(() => {
   return import('./admin/SendMail.vue')
     .finally(() => loading.value = false);
 });
-
-const cfToken = ref('')
-const turnstileRef = ref(null)
-
-const authFunc = async () => {
-  try {
-    await api.fetch('/open_api/admin_login', {
-      method: 'POST',
-      body: JSON.stringify({
-        password: await hashPassword(tmpAdminAuth.value),
-        cf_token: cfToken.value
-      })
-    });
-    adminAuth.value = tmpAdminAuth.value;
-    location.reload()
-  } catch (error) {
-    message.error(error.message || "error");
-    turnstileRef.value?.refresh?.();
-  }
-}
 
 const showLogoutModal = ref(false)
 
@@ -81,8 +61,27 @@ const handleLogout = async () => {
 
 const { t, locale } = useScopedI18n('views.Admin')
 
-const showAdminPasswordModal = computed(() => !showAdminPage.value || showAdminAuth.value)
-const tmpAdminAuth = ref('')
+let isActive = true
+const needsAdminAuth = computed(() => !showAdminPage.value || showAdminAuth.value)
+const redirectIfUnauthenticated = async () => {
+  if (!isActive) return
+  if (openSettings.value.fetched && userSettings.value.fetched && needsAdminAuth.value) {
+    await router.replace(getRouterPathWithLang('/admin/login', locale.value))
+  }
+}
+
+onBeforeUnmount(() => {
+  isActive = false
+})
+
+watch(
+  () => [openSettings.value.fetched, userSettings.value.fetched, needsAdminAuth.value],
+  () => {
+    void redirectIfUnauthenticated()
+  },
+  { immediate: true }
+)
+
 // 判断是否通过 admin password 登录（而非用户管理员权限）
 const isAdminPasswordLogin = computed(() => !!adminAuth.value)
 
@@ -100,26 +99,16 @@ const currentLoginMethod = computed(() => {
 
 onMounted(async () => {
   // make sure openSettings is fetched for turnstile check
-  if (!openSettings.value.fetched) await api.getOpenSettings(message);
+  if (!openSettings.value.fetched) await api.getOpenSettings(message, notification);
   // make sure user_id is fetched
   if (!userSettings.value.user_id) await api.getUserSettings(message);
+  await redirectIfUnauthenticated();
 })
 </script>
 
 <template>
   <div v-if="openSettings.fetched && userSettings.fetched">
-    <n-modal v-model:show="showAdminPasswordModal" :closable="false" :closeOnEsc="false" :maskClosable="false"
-      preset="dialog" :title="t('accessHeader')">
-      <p>{{ t('accessTip') }}</p>
-      <n-input v-model:value="tmpAdminAuth" type="password" show-password-on="click" @keyup.enter="authFunc" />
-      <Turnstile ref="turnstileRef" v-if="openSettings.enableGlobalTurnstileCheck" v-model:value="cfToken" />
-      <template #action>
-        <n-button @click="authFunc" type="primary" :loading="loading">
-          {{ t('ok') }}
-        </n-button>
-      </template>
-    </n-modal>
-    <n-tabs v-if="showAdminPage" type="card" v-model:value="adminTab" :placement="globalTabplacement">
+    <n-tabs v-if="showAdminPage && !showAdminAuth" type="card" v-model:value="adminTab" :placement="globalTabplacement">
       <n-tab-pane name="qucickSetup" :tab="t('qucickSetup')">
         <n-tabs key="quick-setup-tabs" type="bar" justify-content="center" animated>
           <n-tab-pane name="database" :tab="t('database')">
@@ -128,7 +117,7 @@ onMounted(async () => {
           <n-tab-pane name="account_settings" :tab="t('mailbox_settings')">
             <AccountSettings />
           </n-tab-pane>
-          <n-tab-pane name="user_settings" :tab="t('user_settings')">
+          <n-tab-pane v-if="showUserSystem" name="user_settings" :tab="t('user_settings')">
             <UserSettings />
           </n-tab-pane>
           <n-tab-pane name="workerconfig" :tab="t('workerconfig')">
@@ -161,7 +150,7 @@ onMounted(async () => {
           </n-tab-pane>
         </n-tabs>
       </n-tab-pane>
-      <n-tab-pane name="user" :tab="t('user')">
+      <n-tab-pane v-if="showUserSystem" name="user" :tab="t('user')">
         <n-tabs key="user-tabs" type="bar" justify-content="center" animated>
           <n-tab-pane name="user_management" :tab="t('user_management')">
             <UserManagement />

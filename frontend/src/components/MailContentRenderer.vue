@@ -1,17 +1,30 @@
-<script setup>
-import { ref, computed, watch, nextTick } from "vue";
+<script setup lang="ts">
+import { ref, computed, watch, nextTick, type ComponentPublicInstance, type PropType } from "vue";
 import { useThemeVars } from 'naive-ui';
 import { useScopedI18n } from '@/i18n/app'
 import { CloudDownloadRound, ReplyFilled, ForwardFilled, FullscreenRound, ImageRound, AttachFileRound,
-  MarkEmailReadRound, MarkEmailUnreadRound, MoreHorizRound, DeleteOutlineRound, TextSnippetRound, InfoOutlined } from '@vicons/material'
+  MarkEmailReadRound, MarkEmailUnreadRound, MoreHorizRound, DeleteOutlineRound, TextSnippetRound, InfoOutlined,
+  TranslateRound } from '@vicons/material'
 import ShadowHtmlComponent from "./ShadowHtmlComponent.vue";
 import AiExtractInfo from "./AiExtractInfo.vue";
-import { getDownloadEmlUrl } from '../utils/email-parser';
+import { useMailProcessing, type MailTranslationState } from "./mail-ai-processing/useMailProcessing";
+import { getDownloadEmlUrl, type MailItem, type ParsedMailAttachment } from '../utils/email-parser';
 import { blockRemoteContent } from '../utils/remote-content-policy';
 import { utcToLocalDate } from '../utils';
 import { useGlobalState } from '../store';
 
-const { preferShowTextMail, useIframeShowMail, useUTCDate, isDark, autoLoadRemoteImages } = useGlobalState();
+interface RendererMailItem extends MailItem {
+  is_unread?: number
+  message_id?: string
+}
+
+const focusButton = (button: ComponentPublicInstance | null) => {
+  if (button?.$el instanceof HTMLElement) {
+    button.$el.focus();
+  }
+};
+
+const { preferShowTextMail, useIframeShowMail, useUTCDate, isDark, autoLoadRemoteImages, settings } = useGlobalState();
 
 const { t } = useScopedI18n('components.MailContentRenderer')
 const themeVars = useThemeVars();
@@ -24,7 +37,7 @@ const deleteColor = computed(() => isDark.value
 
 const props = defineProps({
   mail: {
-    type: Object,
+    type: Object as PropType<RendererMailItem>,
     required: true
   },
   showEMailTo: {
@@ -47,44 +60,63 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  enableMailProcessing: Boolean,
   // 回调函数 props
   onDelete: {
-    type: Function,
+    type: Function as PropType<() => void | Promise<void>>,
     default: () => { }
   },
   onReply: {
-    type: Function,
+    type: Function as PropType<() => void | Promise<void>>,
     default: () => { }
   },
   onForward: {
-    type: Function,
+    type: Function as PropType<() => void | Promise<void>>,
     default: () => { }
   },
   onSaveToS3: {
-    type: Function,
+    type: Function as PropType<(filename: string, blob: Blob) => void | Promise<void>>,
     default: () => { }
   },
   onUpdateMailReadStatus: {
-    type: Function,
+    type: Function as PropType<() => void | Promise<void>>,
     default: () => { }
   }
 });
 
-const showTextMail = ref(preferShowTextMail.value);
+const textMode = ref(preferShowTextMail.value);
+const showTextMail = computed(() => {
+  if (props.mail.bodyFormat === 'text') return true;
+  if (props.mail.bodyFormat === 'html') return false;
+  return textMode.value;
+});
 const showAttachments = ref(false);
-const curAttachments = ref([]);
+const curAttachments = ref<ParsedMailAttachment[]>([]);
 const attachmentLoding = ref(false);
 const readStatusUpdating = ref(false);
 const showFullscreen = ref(false);
 const showMoreActions = ref(false);
 const showMailDetails = ref(false);
-const moreActionsButton = ref(null);
-const downloadMailButton = ref(null);
+const moreActionsButton = ref<ComponentPublicInstance | null>(null);
+const downloadMailButton = ref<ComponentPublicInstance | null>(null);
+const summarizeButton = ref<ComponentPublicInstance | null>(null);
+const translation = defineModel<MailTranslationState | null>('translation', { default: null });
+const canProcessMail = computed(() => props.enableMailProcessing && props.mail?.address === settings.value.address);
+const translated = computed(() => canProcessMail.value && translation.value?.mailId === props.mail?.id
+  ? translation.value : null);
+const { t: aiT, pending, summary, error: processingError, processMail } = useMailProcessing(
+  () => canProcessMail.value ? props.mail : null, translation, showTextMail
+);
+
+const closeSummary = () => {
+  summary.value = null;
+  focusButton(summarizeButton.value);
+};
 
 watch(showMoreActions, async (show) => {
   if (!show) return;
   await nextTick();
-  if (showMoreActions.value) downloadMailButton.value?.$el.focus();
+  if (showMoreActions.value) focusButton(downloadMailButton.value);
 });
 
 // Per-mail consent, deliberately independent of the global setting: it only
@@ -97,13 +129,20 @@ watch(() => props.mail.id, () => {
   showMailDetails.value = false;
 });
 
-const processedMail = computed(() => {
-  if (autoLoadRemoteImages.value || showRemoteImages.value) {
-    return { message: props.mail.message, blocked: 0 };
-  }
-  const { html, blocked } = blockRemoteContent(props.mail.message);
-  return { message: html, blocked };
+const allowRemoteImages = computed(() => autoLoadRemoteImages.value || showRemoteImages.value);
+
+const mailHtml = computed(() => translated.value?.html ?? props.mail.message ?? '');
+const mailMetadata = computed(() => typeof props.mail.metadata === 'string' ? props.mail.metadata : undefined);
+const sanitizedMail = computed(() => blockRemoteContent(mailHtml.value, {
+  allowRemoteImages: allowRemoteImages.value,
+  preserveDirection: true,
+}));
+const iframeMailHtml = computed(() => {
+  if (allowRemoteImages.value && translated.value?.html === undefined) return mailHtml.value;
+  const { html, direction } = sanitizedMail.value;
+  return direction ? `<body dir="${direction}">${html}</body>` : html;
 });
+const showTranslatedText = computed(() => translated.value?.text !== undefined);
 
 const handleLoadRemoteImages = () => {
   showRemoteImages.value = true;
@@ -114,7 +153,7 @@ const handleDelete = () => {
 };
 
 const handleViewAttachments = () => {
-  curAttachments.value = props.mail.attachments;
+  curAttachments.value = props.mail.attachments ?? [];
   showAttachments.value = true;
 };
 
@@ -128,11 +167,11 @@ const handleForward = () => {
 
 const closeMoreActions = () => {
   showMoreActions.value = false;
-  moreActionsButton.value?.$el.focus();
+  focusButton(moreActionsButton.value);
 };
 
 const toggleTextMail = () => {
-  showTextMail.value = !showTextMail.value;
+  textMode.value = !textMode.value;
   closeMoreActions();
 };
 
@@ -157,7 +196,7 @@ const handleUpdateMailReadStatus = async () => {
 };
 
 
-const handleSaveToS3 = async (filename, blob) => {
+const handleSaveToS3 = async (filename: string, blob: Blob) => {
   attachmentLoding.value = true;
   try {
     await props.onSaveToS3(filename, blob);
@@ -183,25 +222,41 @@ const handleSaveToS3 = async (filename, blob) => {
         <n-text depth="3">{{ utcToLocalDate(mail.created_at, useUTCDate) }}</n-text>
       </div>
     </div>
-    <n-flex class="mail-actions" align="center" justify="space-between" :size="4">
-      <n-space v-if="showReply || mail.attachments?.length" align="center" :size="4">
-        <n-button v-if="showReply" size="small" quaternary type="info" :color="replyColor" @click="handleReply">
-          <template #icon><n-icon :component="ReplyFilled" /></template>
-          {{ t('reply') }}
+    <n-flex class="mail-actions" align="center" :size="4">
+      <template v-if="canProcessMail">
+        <n-button ref="summarizeButton" size="small" quaternary :loading="pending === 'summarize'"
+          :aria-disabled="!!pending" @click="processMail('summarize')">
+          <template #icon>
+            <n-icon aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M10 4c1.1 5.2 2.8 6.9 8 8-5.2 1.1-6.9 2.8-8 8-1.1-5.2-2.8-6.9-8-8 5.2-1.1 6.9-2.8 8-8Zm9.5-2c.5 2.3 1.2 3 3.5 3.5-2.3.5-3 1.2-3.5 3.5-.5-2.3-1.2-3-3.5-3.5 2.3-.5 3-1.2 3.5-3.5Z" />
+              </svg>
+            </n-icon>
+          </template>
+          {{ aiT('summarize') }}
         </n-button>
-        <n-button v-if="showReply" size="small" quaternary :color="neutralActionColor" @click="handleForward">
-          <template #icon><n-icon :component="ForwardFilled" /></template>
-          {{ t('forward') }}
+        <n-button size="small" quaternary :loading="pending === 'translate'" :aria-disabled="!!pending && !translated"
+          @click="processMail('translate')">
+          <template #icon><n-icon :component="TranslateRound" aria-hidden="true" /></template>
+          {{ aiT(translated ? 'showOriginal' : 'translate') }}
         </n-button>
-        <n-button v-if="mail.attachments?.length" size="small" quaternary :color="neutralActionColor"
-          :title="t('attachments')" :aria-label="t('attachments')" @click="handleViewAttachments">
-          <template #icon><n-icon :component="AttachFileRound" /></template>
-          <n-space align="center" :size="4">
-            <span>{{ t('attachments') }}</span>
-            <n-badge :value="mail.attachments.length" :color="themeVars.tagColor" />
-          </n-space>
-        </n-button>
-      </n-space>
+      </template>
+      <n-button v-if="showReply" size="small" quaternary type="info" :color="replyColor" @click="handleReply">
+        <template #icon><n-icon :component="ReplyFilled" /></template>
+        {{ t('reply') }}
+      </n-button>
+      <n-button v-if="showReply" size="small" quaternary :color="neutralActionColor" @click="handleForward">
+        <template #icon><n-icon :component="ForwardFilled" /></template>
+        {{ t('forward') }}
+      </n-button>
+      <n-button v-if="mail.attachments?.length" size="small" quaternary :color="neutralActionColor"
+        :title="t('attachments')" :aria-label="t('attachments')" @click="handleViewAttachments">
+        <template #icon><n-icon :component="AttachFileRound" /></template>
+        <n-space align="center" :size="4">
+          <span>{{ t('attachments') }}</span>
+          <n-badge :value="mail.attachments.length" :color="themeVars.tagColor" />
+        </n-space>
+      </n-button>
       <div class="mail-secondary-actions">
         <n-space align="center" :wrap="false" :size="4">
           <n-popover v-model:show="showMoreActions" trigger="click" placement="bottom-end" :show-arrow="false">
@@ -225,7 +280,7 @@ const handleSaveToS3 = async (filename, blob) => {
                 </template>
                 {{ mail.is_unread === 1 ? t('markAsRead') : t('markAsUnread') }}
               </n-button>
-              <n-button block quaternary size="small" @click="toggleTextMail">
+              <n-button v-if="mail.bodyFormat === 'both'" block quaternary size="small" @click="toggleTextMail">
                 <template #icon><n-icon :component="TextSnippetRound" /></template>
                 {{ showTextMail ? t('showHtmlMail') : t('showTextMail') }}
               </n-button>
@@ -253,10 +308,10 @@ const handleSaveToS3 = async (filename, blob) => {
     </n-flex>
 
     <!-- 外部资源阻断提示 -->
-    <n-alert v-if="processedMail.blocked" type="warning" :show-icon="false" :bordered="false"
+    <n-alert v-if="!allowRemoteImages && sanitizedMail.blocked" type="warning" :show-icon="false" :bordered="false"
       class="remote-images-banner">
       <n-space align="center" justify="space-between">
-        <span>{{ t('remoteImagesBlocked', { count: processedMail.blocked }) }}</span>
+        <span>{{ t('remoteImagesBlocked', { count: sanitizedMail.blocked }) }}</span>
         <n-button size="tiny" tertiary type="warning" @click="handleLoadRemoteImages">
           <template #icon>
             <n-icon :component="ImageRound" />
@@ -267,14 +322,23 @@ const handleSaveToS3 = async (filename, blob) => {
     </n-alert>
 
     <!-- AI 提取信息 -->
-    <AiExtractInfo :metadata="mail.metadata" />
+    <AiExtractInfo :metadata="mailMetadata" />
 
     <!-- 邮件内容 -->
-    <div class="mail-content" :class="{ 'dark-mode': isDark }">
-      <pre v-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-      <iframe v-else-if="useIframeShowMail" :srcdoc="processedMail.message" class="mail-iframe">
+    <div class="mail-content" :class="{ 'dark-mode': isDark }" :lang="translated?.language">
+      <div v-if="canProcessMail" role="status" class="mail-processing-status">
+        <n-alert v-if="processingError" type="error" :bordered="false">{{ processingError }}</n-alert>
+        <n-alert v-if="summary" type="info" :bordered="false" :show-icon="false" closable
+          :title="aiT('summary')" @close="closeSummary">
+          <div class="mail-processing-summary" :lang="summary.language">{{ summary.text }}</div>
+        </n-alert>
+      </div>
+      <pre v-if="showTranslatedText && translated" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
+      <pre v-else-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
+      <iframe v-else-if="useIframeShowMail" :srcdoc="iframeMailHtml" class="mail-iframe" sandbox="allow-same-origin allow-popups">
       </iframe>
-      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="processedMail.message" :isDark="isDark" class="mail-html" />
+      <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="sanitizedMail.html" :direction="sanitizedMail.direction"
+        :isDark="isDark" class="mail-html" />
     </div>
   </div>
 
@@ -303,12 +367,14 @@ const handleSaveToS3 = async (filename, blob) => {
 
   <n-drawer v-model:show="showFullscreen" width="100%" placement="bottom" :trap-focus="false" :block-scroll="false"
     style="height: 100vh;">
-    <n-drawer-content :title="mail.subject" closable>
-      <div class="fullscreen-mail-content" :class="{ 'dark-mode': isDark }">
-        <pre v-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
-        <iframe v-else-if="useIframeShowMail" :srcdoc="processedMail.message" class="mail-iframe">
+    <n-drawer-content :title="translated?.subject ?? mail.subject" closable>
+      <div class="fullscreen-mail-content" :class="{ 'dark-mode': isDark }" :lang="translated?.language">
+        <pre v-if="showTranslatedText && translated" class="mail-text mail-translation" :lang="translated.language">{{ translated.text }}</pre>
+        <pre v-else-if="showTextMail" class="mail-text">{{ mail.text }}</pre>
+        <iframe v-else-if="useIframeShowMail" :srcdoc="iframeMailHtml" class="mail-iframe" sandbox="allow-same-origin allow-popups">
         </iframe>
-        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="processedMail.message" :isDark="isDark" class="mail-html" />
+        <ShadowHtmlComponent v-else :key="mail.id" :htmlContent="sanitizedMail.html" :direction="sanitizedMail.direction"
+          :isDark="isDark" class="mail-html" />
       </div>
     </n-drawer-content>
   </n-drawer>
@@ -381,7 +447,7 @@ const handleSaveToS3 = async (filename, blob) => {
 }
 
 .mail-secondary-actions {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .mail-actions :deep(.n-badge-sup) {
@@ -402,7 +468,7 @@ const handleSaveToS3 = async (filename, blob) => {
 
 .mail-more-actions :deep(.n-button__content) {
   white-space: normal;
-  text-align: left;
+  text-align: start;
 }
 
 /* Let the banner's inner space fill the alert so the button sits on the right. */
@@ -415,6 +481,15 @@ const handleSaveToS3 = async (filename, blob) => {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
+}
+
+.mail-processing-status :deep(.n-alert) {
+  margin-bottom: 10px;
+}
+
+.mail-processing-summary {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .mail-text {
