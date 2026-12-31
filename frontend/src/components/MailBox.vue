@@ -518,7 +518,7 @@ onBeforeUnmount(() => {
             size="sm"
             clearable
             :placeholder="t('keywordQueryTip')"
-            class="tw:ms-auto tw:w-56"
+            class="tw:ms-auto tw:min-w-32 tw:max-w-56 tw:flex-1"
           >
             <template #prefix>
               <Search class="tw:h-3.5 tw:w-3.5" />
@@ -728,7 +728,6 @@ onBeforeUnmount(() => {
 .overlay {
   width: 100%;
   height: 100%;
-  z-index: 1000;
 }
 
 .mail-list-compact :deep(.n-list-item.overlay-dark-backgroud) {

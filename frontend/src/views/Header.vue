@@ -5,7 +5,7 @@ import { useScopedI18n } from '@/i18n/app'
 import { useHead } from '@unhead/vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Mail, User, ShieldCheck, Sun, Moon, Monitor, Globe, ChevronDown,
+  Mail, User, ShieldCheck, Sun, Moon, Monitor, Globe,
   Menu, Activity, ExternalLink, Lock, HelpCircle, Palette
 } from '@lucide/vue'
 
@@ -18,6 +18,7 @@ import { getLocaleOptions } from '../i18n/locale-registry'
 import Turnstile from '../components/Turnstile.vue'
 import BrandTitle from '../components/BrandTitle.vue'
 import UiButton from '../components/ui/UiButton.vue'
+import UiSelect from '../components/ui/UiSelect.vue'
 
 const message = useMessage()
 const notification = useNotification()
@@ -40,7 +41,7 @@ const fitDesktopLabels = () => {
   if (!bar) return
   delete bar.dataset.compact
   if (!nav) return
-  for (const group of ['tools', 'navigation', 'brand']) {
+  for (const group of ['utilities', 'tools', 'brand', 'navigation']) {
     if (nav.scrollWidth <= nav.clientWidth) break
     bar.dataset.compact = group
   }
@@ -76,11 +77,7 @@ const authFunc = async () => {
   }
 }
 
-const languageOptions = getLocaleOptions().map((opt) => ({
-  label: opt.label,
-  value: opt.value,
-  key: opt.value,
-}))
+const languageOptions = getLocaleOptions()
 
 const currentLocaleLabel = computed(() => {
   return languageOptions.find(opt => opt.value === locale.value)?.label || locale.value
@@ -88,11 +85,12 @@ const currentLocaleLabel = computed(() => {
 
 const { t, locale } = useScopedI18n('views.Header')
 const { t: adminT } = useScopedI18n('views.Admin')
+const { t: appearanceT } = useScopedI18n('views.common.Appearance')
 
 const theme = computed(() => {
-  if (themeMode.value === 'light') return { icon: Sun, label: t('light'), next: 'dark' }
-  if (themeMode.value === 'dark') return { icon: Moon, label: t('dark'), next: 'auto' }
-  return { icon: Monitor, label: t('themeAuto'), next: 'light' }
+  if (themeMode.value === 'light') return { icon: Sun, label: appearanceT('themeModeLight'), next: 'dark' }
+  if (themeMode.value === 'dark') return { icon: Moon, label: appearanceT('themeModeDark'), next: 'auto' }
+  return { icon: Monitor, label: appearanceT('themeModeAuto'), next: 'light' }
 })
 
 const openSupportPage = async () => {
@@ -276,29 +274,26 @@ onMounted(async () => {
           <a
             v-if="openSettings?.statusUrl"
             :href="openSettings.statusUrl"
+            :aria-label="t('status')"
+            :title="t('status')"
             target="_blank"
             rel="noopener noreferrer"
             class="tw:box-border tw:inline-flex tw:h-8 tw:items-center tw:gap-1.5 tw:rounded-lg tw:px-2.5 tw:text-xs tw:font-medium tw:text-muted-foreground tw:hover:bg-accent tw:hover:text-foreground tw:transition-colors tw:no-underline"
           >
             <Activity class="tw:h-3.5 tw:w-3.5 tw:text-brand" />
-            <span>{{ t('status') }}</span>
+            <span class="utility-label">{{ t('status') }}</span>
           </a>
 
-          <n-dropdown
+          <UiSelect
+            :model-value="locale"
             :options="languageOptions"
-            trigger="click"
-            class="header-locale-dropdown"
-            @select="changeLocale"
-          >
-            <button
-              type="button"
-              class="tw:box-border tw:inline-flex tw:h-8 tw:items-center tw:gap-1.5 tw:whitespace-nowrap tw:rounded-lg tw:border tw:border-transparent tw:px-2.5 tw:text-xs tw:font-medium tw:text-muted-foreground tw:hover:bg-accent tw:hover:text-foreground tw:transition-colors tw:cursor-pointer tw:bg-transparent"
-            >
-              <Globe class="tw:h-3.5 tw:w-3.5" />
-              <span>{{ currentLocaleLabel }}</span>
-              <ChevronDown class="tw:h-3 tw:w-3 tw:opacity-60" />
-            </button>
-          </n-dropdown>
+            :aria-label="currentLocaleLabel"
+            :title="currentLocaleLabel"
+            :trigger-icon="Globe"
+            size="sm"
+            class="header-locale-dropdown tw:w-auto"
+            @update:model-value="changeLocale"
+          />
 
           <UiButton
             variant="ghost"
@@ -324,7 +319,7 @@ onMounted(async () => {
           @click="setThemeMode(theme.next)"
         >
           <component :is="theme.icon" class="tw:size-4" />
-          <span v-if="!isMobile" class="tool-label">{{ t('theme') }}</span>
+          <span v-if="!isMobile" class="tool-label">{{ theme.label }}</span>
         </UiButton>
 
         <template v-if="!isMobile">
@@ -354,6 +349,8 @@ onMounted(async () => {
           <a
             v-if="showGithubForCurrentUser"
             href="https://github.com/dreamhunter2333/cloudflare_temp_email"
+            :aria-label="version || 'GitHub'"
+            :title="version || 'GitHub'"
             target="_blank"
             rel="noopener noreferrer"
             class="tw:box-border tw:inline-flex tw:h-8 tw:items-center tw:gap-1.5 tw:rounded-lg tw:border tw:border-border tw:bg-background/60 tw:px-2.5 tw:text-xs tw:text-muted-foreground tw:hover:text-foreground tw:hover:border-foreground/25 tw:transition-colors tw:no-underline"
@@ -361,7 +358,7 @@ onMounted(async () => {
             <svg class="tw:h-3.5 tw:w-3.5 tw:shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
             </svg>
-            <span>{{ version || 'GitHub' }}</span>
+            <span class="tool-label">{{ version || 'GitHub' }}</span>
           </a>
         </template>
 
@@ -431,23 +428,15 @@ onMounted(async () => {
         </div>
 
         <div class="tw:mt-5 tw:pt-4 tw:border-t tw:border-border tw:flex tw:flex-col tw:gap-2.5">
-          <n-dropdown
+          <UiSelect
+            :model-value="locale"
             :options="languageOptions"
-            trigger="click"
+            :aria-label="currentLocaleLabel"
+            :trigger-icon="Globe"
+            flip
             class="header-locale-dropdown"
-            @select="changeLocale"
-          >
-            <button
-              type="button"
-              class="tw:box-border tw:flex tw:items-center tw:justify-between tw:w-full tw:rounded-lg tw:border tw:border-border tw:bg-background tw:px-3 tw:py-2.5 tw:text-sm tw:text-foreground tw:cursor-pointer"
-            >
-              <span class="tw:flex tw:items-center tw:gap-2 tw:min-w-0">
-                <Globe class="tw:h-4 tw:w-4 tw:text-muted-foreground tw:shrink-0" />
-                <span class="tw:truncate">{{ currentLocaleLabel }}</span>
-              </span>
-              <ChevronDown class="tw:h-4 tw:w-4 tw:text-muted-foreground tw:shrink-0" />
-            </button>
-          </n-dropdown>
+            @update:model-value="changeLocale"
+          />
 
           <a
             v-if="showGithubForCurrentUser"
@@ -503,9 +492,11 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.header-extra[data-compact] .tool-label,
-.header-extra:is([data-compact="navigation"], [data-compact="brand"]) .header-primary-nav span,
-.header-extra[data-compact="brand"] :deep(h3) {
+.header-extra[data-compact] .utility-label,
+.header-extra[data-compact] .header-locale-dropdown :deep([role="combobox"] > span),
+.header-extra[data-compact]:not([data-compact="utilities"]) .tool-label,
+.header-extra:is([data-compact="brand"], [data-compact="navigation"]) :deep(h3),
+.header-extra[data-compact="navigation"] .header-primary-nav span {
   display: none;
 }
 
@@ -517,8 +508,15 @@ onMounted(async () => {
   display: none;
 }
 
-/* The dropdown's positioning engine measures from the physical left edge. */
-:global(html[dir="rtl"] .v-binder-follower-content:has(> .header-locale-dropdown)) {
-  left: 0;
+header:has(.header-locale-dropdown [aria-expanded="true"]) {
+  z-index: 2000;
+}
+
+.header-locale-dropdown :deep([role="listbox"]) {
+  max-height: calc(50dvh - 4rem);
+}
+
+header .header-locale-dropdown :deep([role="listbox"]) {
+  max-height: calc(100dvh - 4rem);
 }
 </style>

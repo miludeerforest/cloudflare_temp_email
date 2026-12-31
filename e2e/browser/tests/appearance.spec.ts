@@ -15,6 +15,41 @@ test('keeps the admin badge visible with a custom site name', async ({ page }) =
   }
 });
 
+for (const [locale, light, dark] of [['fr', 'Clair', 'Sombre'], ['it', 'Chiaro', 'Scuro'], ['ru', 'Светлая', 'Тёмная']]) {
+  test(`header and appearance use the same theme labels (${locale})`, async ({ page }) => {
+    await page.goto(`${FRONTEND_URL}/${locale}/appearance`);
+    const shortcut = page.getByTestId('header-theme-trigger');
+    for (const label of [light, dark]) {
+      await shortcut.click();
+      await expect(shortcut).toHaveText(label);
+      await expect(page.getByRole('button', { name: label, exact: true, pressed: true })).toBeVisible();
+    }
+  });
+}
+
+test('collapses status and language before desktop navigation labels', async ({ page }) => {
+  await page.route('**/open_api/settings', route => route.fulfill({
+    json: { domains: ['example.test'], disableAdminPasswordCheck: true, statusUrl: 'https://status.example.test' },
+  }));
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto(`${FRONTEND_URL}/en/login`);
+  const header = page.locator('.header-extra');
+  const status = header.getByRole('link', { name: 'Status' });
+  const language = header.getByRole('combobox', { name: 'English' });
+  await expect(status).toBeVisible();
+  await expect(status.getByText('Status')).toBeHidden();
+  await expect(language.getByText('English')).toBeHidden();
+  for (const label of ['Mailbox', 'User Center', 'Admin Console']) {
+    await expect(header.getByRole('navigation').getByText(label, { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await language.click();
+  await expect(header.getByRole('option', { name: 'English' }).getByText('English')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(status.getByText('Status')).toBeVisible();
+  await expect(language.getByText('English')).toBeVisible();
+});
+
 test('keeps the selected theme when header labels and appearance controls collapse', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${FRONTEND_URL}/en/appearance`);
@@ -22,9 +57,12 @@ test('keeps the selected theme when header labels and appearance controls collap
   const appearance = header.getByRole('button', { name: 'Appearance' });
   const modes = page.getByRole('group', { name: 'Theme Mode' });
   await expect(appearance.getByText('Appearance')).toBeVisible();
-  await modes.getByRole('button', { name: 'Light' }).click();
   const shortcut = header.getByTestId('header-theme-trigger');
+  await expect(shortcut).toHaveText('Auto');
+  await modes.getByRole('button', { name: 'Light' }).click();
+  await expect(shortcut).toHaveText('Light');
   await shortcut.click();
+  await expect(shortcut).toHaveText('Dark');
   await expect(shortcut).toHaveAccessibleName('Theme: Dark');
 
   await page.setViewportSize({ width: 768, height: 800 });

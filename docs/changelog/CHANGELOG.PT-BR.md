@@ -19,7 +19,8 @@
 
 ### Novos recursos
 
-- feat: |Interface| Abra a página Aparência pela barra superior ou pelo menu do celular. O botão de tema alterna entre os modos automático, claro e escuro.
+- feat: |UI| Conclui a migração e reformulação moderna de todas as telas do Painel Administrativo (Usuários, Configurações, OAuth2, Papéis, Configurações Globais, Códigos de Resgate, Worker Config, Telegram, Webhook, Extração IA, Lista Negra IP, Banco de Dados, Manutenção, Criação/Lote, Escrever, Estatísticas e Menu Móvel) com componentes próprios sem tags Naive UI.
+- feat: |Interface| Abra a página Aparência pela barra superior ou pelo menu do celular. O botão de tema alterna entre os modos automático, claro e escuro. No computador, o botão mostra o modo selecionado.
 - feat: |Interface| Modernização do layout do Painel Administrativo com barra lateral agrupada no desktop e menu móvel, atualizando Estatísticas, Caixas de Entrada, Criação/Criação em lote, E-mails/Enviados/Escrever e Controle de Acesso de Remetentes com cartões, diálogos e barras de pesquisa adaptados ao tema.
 - feat: |UI| Modernização das páginas do Centro do Usuário (Gerenciamento de endereços, Caixa/Enviados/Compor do usuário, Configurações e diálogos Passkey, Vincular endereço e callback OAuth2) com cartões, diálogos e barras de busca adaptados ao tema.
 - feat: |UI| Modernização das páginas da caixa postal (Compor e-mail, Configurações da caixa, Web Push, Resposta automática, Anexos S3, Endereços locais e Modo simples) com cartões, diálogos e controles adaptados ao tema.
@@ -43,12 +44,22 @@
 
 ### Correções de erros
 
+- fix: |Frontend| Os resultados e a paginação das permissões de envio seguem a última pesquisa enviada. No celular, o menu de ações abre no primeiro toque.
+- fix: |Frontend| Mantém visíveis os estados das permissões de envio e zera o total quando a pesquisa não encontra endereços.
+- fix: |Frontend| Exibir as permissões de envio revogadas com um selo cinza no painel de administração.
+- fix: |Frontend| O título e o botão de recolher a barra lateral permanecem visíveis ao rolar o menu de administração no computador.
+- fix: |Frontend| Quando faltar espaço no cabeçalho do desktop, ocultar primeiro os rótulos de status e idioma e por último os da navegação principal.
+- fix: |Frontend| A mensagem selecionada não cobre mais a barra de navegação ao rolar a página.
+- fix: |Frontend| Adaptar os controles de escolha única à largura disponível e evitar que o filtro de e-mails quebre a linha antes do necessário e que a barra lateral se mova ao trocar de menu no painel de administração.
+- fix: |Frontend| Manter o botão Aplicar totalmente acessível no seletor de datas das estatísticas administrativas em telas de pouca altura.
+- fix: |Frontend| Evitar que as primeiras opções de idioma fiquem cortadas no menu em dispositivos móveis.
 - fix: |Frontend| Abrir as mensagens recebidas e enviadas logo abaixo da barra superior do site em dispositivos móveis.
 - fix: |Frontend| Evitar que o selo do painel administrativo seja cortado em telas estreitas.
 - fix: |Frontend| Traduzir os nomes dos temas, substituir a aba Sobre duplicada pela página de suporte e redirecionar `/admin` para `/admin-portal` para evitar conflitos com a API.
 - fix: |Frontend| Evitar o corte dos números de página ao redimensionar a janela e inverter as setas de paginação em layouts da direita para a esquerda.
 - fix: |Frontend| Permitir a rolagem da página sobre os gráficos de estatísticas do painel administrativo, mantendo o zoom com Ctrl + roda do mouse.
 - fix: |Frontend| Fixar as setas de paginação em uma única linha, usar toda a largura abaixo do ícone de avisos e remover o botão flutuante de voltar ao topo.
+- fix: |E-mail| Itens vazios e espaços em volta das vírgulas em `BLACK_LIST` são ignorados. Uma vírgula no final não bloqueia mais todos os e-mails recebidos.
 - fix: |Frontend| Exibir os detalhes e as ações das chaves de acesso sem rolagem horizontal em telas estreitas.
 - fix: |Frontend| Exibir títulos longos de caixas de diálogo em várias linhas sem cortá-los em telas estreitas.
 - fix: |Frontend| Indicar pastas vazias e mostrar a aba completa de configurações da caixa de e-mail mesmo em telas de 320 px. Remover as caixas excluídas da lista local.

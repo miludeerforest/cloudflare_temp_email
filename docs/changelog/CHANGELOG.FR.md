@@ -19,7 +19,8 @@
 
 ### Fonctionnalités
 
-- feat: |Interface| Ouvrez la page Apparence depuis la barre supérieure ou le menu mobile. Le bouton de thème alterne entre les modes automatique, clair et sombre.
+- feat: |UI| Achève la migration et la refonte moderne de toutes les vues de la Console d’Administration (Utilisateurs, Paramètres, OAuth2, Rôles, Paramètres globaux, Codes d’échange, Config Worker, Telegram, Webhook, Extraction IA, Liste noire IP, Base de données, Maintenance, Création/Lot, Rédaction, Statistiques et tiroir mobile) avec des composants maison sans balises Naive UI.
+- feat: |Interface| Ouvrez la page Apparence depuis la barre supérieure ou le menu mobile. Le bouton de thème alterne entre les modes automatique, clair et sombre. Sur ordinateur, le bouton affiche le mode sélectionné.
 - feat: |Interface| Modernisation de la mise en page de la console d'administration avec une barre latérale groupée sur bureau et un menu mobile, et refonte des pages Statistiques, Boîtes mail, Création/Création par lot, E-mails/Envoyés/Rédiger et Accès expéditeur avec des cartes, boîtes de dialogue et barres de recherche adaptées au thème.
 - feat: |UI| Modernisation des pages du centre utilisateur (Gestion des adresses, Boîte/Envoyés/Rédaction utilisateur, Paramètres et dialogues Passkey, Liaison d’adresse et retour OAuth2) avec des cartes, boîtes de dialogue et barres de recherche adaptées au thème.
 - feat: |UI| Modernisation des pages de boîte aux lettres (Rédaction d’e-mail, Paramètres du compte, Web Push, Réponse automatique, Pièces jointes S3, Adresses locales et Mode simplifié) avec des cartes, boîtes de dialogue et contrôles adaptés au thème.
@@ -43,12 +44,22 @@
 
 ### Corrections des bugs
 
+- fix: |Interface| Les résultats et la pagination des autorisations d’envoi suivent la dernière recherche validée. Sur mobile, le menu d’actions s’ouvre dès le premier appui.
+- fix: |Interface| Les états des autorisations d’envoi restent visibles et le total revient à zéro si la recherche ne donne aucun résultat.
+- fix: |Interface| Afficher les autorisations d’envoi révoquées avec un badge gris dans le panneau d’administration.
+- fix: |Interface| Le titre et le bouton de repli du panneau latéral restent visibles lors du défilement du menu d’administration sur ordinateur.
+- fix: |Interface| Lorsque la barre supérieure manque de place sur ordinateur, masquer d’abord les libellés d’état et de langue, puis ceux de la navigation principale en dernier.
+- fix: |Interface| Le message sélectionné ne masque plus la barre de navigation lors du défilement.
+- fix: |Interface| Adapter les choix uniques à la largeur disponible et éviter le retour à la ligne prématuré du filtre de courrier et le décalage de la barre latérale lors des changements de menu dans l’administration.
+- fix: |Interface| Rendre le bouton Appliquer du sélecteur de dates des statistiques d’administration entièrement accessible sur les écrans de faible hauteur.
+- fix: |Interface| Corriger la coupure des premières langues en haut du menu sur mobile.
 - fix: |Interface| Sur mobile, ouvrir les messages reçus et envoyés juste sous la barre supérieure du site.
 - fix: |Interface| Éviter la troncature du badge de la console d’administration sur les écrans étroits.
 - fix: |Interface| Traduire les noms des thèmes, remplacer l’onglet « À propos » en double par la page d’aide et rediriger `/admin` vers `/admin-portal` pour éviter les conflits avec les routes de l’API.
 - fix: |Interface| Éviter la coupure des numéros de page au redimensionnement et inverser les flèches de pagination dans les interfaces de droite à gauche.
 - fix: |Interface| Permettre le défilement de la page sur les graphiques des statistiques d’administration tout en conservant le zoom avec Ctrl + molette.
 - fix: |Interface| Fixer les flèches de pagination sur une seule ligne, utiliser toute la largeur sous l’icône des annonces et retirer le bouton flottant de retour en haut.
+- fix: |E-mail| Les éléments vides et les espaces autour des virgules dans `BLACK_LIST` sont ignorés. Une virgule finale ne bloque plus tous les e-mails entrants.
 - fix: |Interface| Afficher les détails et les actions des clés d’accès sans défilement horizontal sur les écrans étroits.
 - fix: |Interface| Sur les écrans étroits, afficher les titres longs des boîtes de dialogue sur plusieurs lignes sans les tronquer.
 - fix: |Interface| Sur mobile, signaler les dossiers vides et afficher en entier l’onglet des paramètres de la boîte, même à 320 px de large. Retirer les boîtes supprimées de la liste locale.

@@ -1,5 +1,104 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { FRONTEND_URL } from '../../../fixtures/test-helpers';
+
+async function openSenderAccess(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('adminAuth', 'e2e-admin-pass');
+    sessionStorage.setItem('adminTab', 'senderAccess');
+  });
+  const rows = Array.from({ length: 21 }, (_, index) => ({
+    id: 220000 + index, address: `demo${index + 1}@example.invalid`,
+    created_at: '2026-12-30 07:00:00', balance: 0, enabled: false, review_status: 'pending',
+  }));
+  await page.route('**/admin/address_sender*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get('offset'));
+    const address = params.get('address');
+    const matches = address ? rows.filter(row => row.address === address) : rows;
+    const results = matches.slice(offset, offset + Number(params.get('limit')));
+    return route.fulfill({ json: { results, count: offset ? 0 : matches.length } });
+  });
+  await page.goto(`${FRONTEND_URL}/zh/admin-portal`);
+  await expect(page.getByText('demo1@example.invalid', { exact: true })).toBeVisible();
+  return page.getByPlaceholder('邮箱地址');
+}
+
+test('sender access keeps statuses visible and resets the total for an empty search', async ({ page }) => {
+  await page.setViewportSize({ width: 1056, height: 920 });
+  const query = await openSenderAccess(page);
+  const badge = page.getByText('待审核', { exact: true }).first();
+  await expect(badge).toBeVisible();
+  expect(await page.locator('.ui-table-scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  expect(await badge.evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  })).toBe(1);
+
+  await query.fill('demo2@example.invalid');
+  await page.getByRole('button', { name: '下一页' }).click();
+  await expect(page.getByText('demo21@example.invalid')).toBeVisible();
+  await expect(page.getByText('总数: 21')).toBeVisible();
+  await expect(query).toHaveValue('demo2@example.invalid');
+  await query.fill('missing@example.invalid');
+  await page.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(page.getByText('总数: 0')).toBeVisible();
+  await query.clear();
+  await query.press('Enter');
+  await expect(page.getByText('demo1@example.invalid', { exact: true })).toBeVisible();
+  await expect(page.getByText('总数: 21')).toBeVisible();
+});
+
+test('sender access ignores a late response after a newer search', async ({ page }) => {
+  const query = await openSenderAccess(page);
+  const pending = Promise.withResolvers<Route>();
+  await page.route('**/admin/address_sender*', pending.resolve, { times: 1 });
+  await query.fill('demo5@example.invalid');
+  await query.press('Enter');
+  const first = await pending.promise;
+  await query.fill('missing@example.invalid');
+  await query.press('Enter');
+  await expect(page.getByText('总数: 0')).toBeVisible();
+  await first.fallback();
+  await (await first.request().response())!.finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.getByText('总数: 0')).toBeVisible();
+  await expect(page.getByText('demo5@example.invalid')).toHaveCount(0);
+});
+
+test('sender access blocks paging until the search total arrives', async ({ page }) => {
+  const query = await openSenderAccess(page);
+  const next = page.getByRole('button', { name: '下一页' });
+  await expect(next).toBeEnabled();
+  const pending = Promise.withResolvers<Route>();
+  await page.route('**/admin/address_sender*', pending.resolve, { times: 1 });
+  await query.fill('demo5@example.invalid');
+  await query.press('Enter');
+  const search = await pending.promise;
+  await expect(next).toBeDisabled();
+  await search.fallback();
+  await expect(page.getByText('总数: 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('demo5@example.invalid')).toBeVisible();
+  await query.clear();
+  await query.press('Enter');
+  await expect(next).toBeEnabled();
+});
+
+test.describe('Mobile sender access', () => {
+  test.use({ viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('sender access keeps actions open on first tap after Enter', async ({ page }) => {
+    const query = await openSenderAccess(page);
+    await query.fill('demo6@example.invalid');
+    await query.press('Enter');
+    await expect(page.locator('tbody tr')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Actions', exact: true }).tap();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.locator('.ui-table-scroll').evaluate(el => { el.scrollLeft = 100; });
+    await expect(page.getByRole('menu')).toBeHidden();
+  });
+});
 
 test.describe('Admin Table Pagination (320px)', () => {
   test('fits both pagination arrows inside the card at 320px and loads page 2 on Next', async ({ page }) => {
@@ -44,7 +143,7 @@ test.describe('Admin Table Pagination (320px)', () => {
     await expect(prevButton).toBeVisible();
     await expect(nextButton).toBeVisible();
 
-    const tableCard = page.locator('table').locator('xpath=ancestor::div[contains(@class, "tw:overflow-hidden")][1]');
+    const tableCard = page.locator('table').locator('xpath=ancestor::div[contains(@class, "tw:rounded-xl")][1]');
     const cardBox = await tableCard.boundingBox();
     const prevBox = await prevButton.boundingBox();
     const nextBox = await nextButton.boundingBox();
